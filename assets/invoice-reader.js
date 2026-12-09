@@ -25,6 +25,39 @@
     });
   }
 
+  function reconstructPdfPage(items) {
+    const rows = [];
+    for (const item of items) {
+      const value = String(item.str || "").trim();
+      if (!value) continue;
+      const transform = item.transform || [];
+      const x = Number(transform[4]) || 0;
+      const y = Number(transform[5]) || 0;
+      const fontSize = Math.max(6, Math.hypot(Number(transform[0]) || 0, Number(transform[1]) || 0));
+      let row = rows.find(candidate => Math.abs(candidate.y - y) <= Math.max(2, fontSize * 0.22));
+      if (!row) {
+        row = { y, items: [] };
+        rows.push(row);
+      }
+      row.items.push({ x, width: Math.max(0, Number(item.width) || 0), value, fontSize });
+    }
+    return rows.sort((a, b) => b.y - a.y).map(row => {
+      const ordered = row.items.sort((a, b) => a.x - b.x);
+      let line = "", right = null, lastFont = 10;
+      for (const item of ordered) {
+        if (right !== null) {
+          const gap = item.x - right;
+          if (gap > lastFont * 1.35) line += "    ";
+          else if (gap > lastFont * 0.18) line += " ";
+        }
+        line += item.value;
+        right = item.x + item.width;
+        lastFont = item.fontSize;
+      }
+      return line;
+    }).join("\n");
+  }
+
   async function getPdfText(file) {
     await loadScript(PDFJS_SRC);
     if (!window.pdfjsLib) throw new Error("PDF-uitlezing is niet beschikbaar.");
@@ -36,7 +69,7 @@
     for (let pageNum = 1; pageNum <= pageCount; pageNum += 1) {
       const page = await pdf.getPage(pageNum);
       const content = await page.getTextContent();
-      text += content.items.map(item => `${item.str || ""}${item.hasEOL ? "\n" : " "}`).join("");
+      text += reconstructPdfPage(content.items) + "\n";
     }
     if (text.replace(/\s/g, "").length > 50) return text;
 
