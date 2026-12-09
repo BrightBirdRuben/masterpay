@@ -1,17 +1,23 @@
-# CollectOnline-koppeling (voorbereid, nog niet actief)
+# Master Pay intake — testfase en CollectOnline-koppeling
 
-De branch `feature/collectonline-invoice-intake` bevat de serverkant voor de toekomstige CollectOnline-koppeling. Zonder account, API-sleutel en ingestelde Vercel-variabelen is de API bewust uitgeschakeld. Een POST wordt dan afgewezen en klantgegevens worden niet opgeslagen of doorgestuurd.
+## Fase 1: de intake testen
 
-## Intakeflow
+De website is nu ingericht als testomgeving om het klantpad te beoordelen:
 
-1. De klant uploadt één factuur en kan later bewijsstukken toevoegen.
-2. PDF-tekst wordt in de browser gelezen. Scans en afbeeldingen worden met Tesseract.js lokaal in de browser verwerkt.
-3. De klant controleert en corrigeert de velden.
-4. De website stuurt pas na de bevestiging een aanvraag naar `/api/intake`.
-5. De server maakt of hergebruikt een schuldeiser en debiteur, maakt de factuur aan en voegt de bestanden aan het dossier toe.
-6. CollectOnline geeft de dossier- en factuur-ID terug.
+1. De bezoeker start de intake vanaf de homepage.
+2. De bezoeker kiest één factuur: PDF, JPG, PNG of XML.
+3. De tekstlaag van PDF's wordt lokaal in de browser gelezen; scans en foto's worden lokaal met Tesseract.js uitgelezen.
+4. De bezoeker vult ontbrekende gegevens aan en controleert alle herkende velden.
+5. De bezoeker doorloopt saldo, communicatie, bewijsstukken en dossiercheck.
+6. De laatste knop toont een testbevestiging. Er wordt niets naar Master Incasso of CollectOnline verzonden of opgeslagen.
 
-De OCR is een hulpmiddel. De klant moet de waarden controleren; herkenning is niet gegarandeerd. De factuurinhoud wordt niet naar een OCR-cloudservice gestuurd. De browser laadt PDF.js, Tesseract.js en de taalbestanden op aanvraag vanaf hun publieke CDN's. De factuur zelf blijft in de browser tot de gebruiker op indienen klikt.
+De factuur blijft in de browsersessie. PDF.js, Tesseract.js en taalbestanden worden wel vanaf publieke CDN's geladen; de factuur zelf wordt niet naar die diensten gestuurd. De herkenning is een hulpmiddel en moet door de bezoeker worden gecontroleerd.
+
+## Fase 2: CollectOnline
+
+`api/intake.js` is een voorbereiding voor de latere serverkoppeling. De huidige intakepagina roept dit endpoint nog niet aan. De API-sleutel staat dus niet in de browser en wordt nu niet gebruikt. Zonder geconfigureerde Vercel-variabelen retourneert het endpoint alleen de status `not-configured` of weigert het een POST; het bewaart geen gegevens.
+
+Na aankoop en toegang tot de acceptatie-omgeving kan de intake worden gekoppeld aan de adapter en kan de API-payload worden getest. Eerst moet CollectOnline bevestigen dat de API-key de benodigde incasso-/agentrechten heeft en welke standaardinstellingen bij het aanmaken van schuldeisers moeten worden gebruikt.
 
 ## API-grens
 
@@ -40,9 +46,9 @@ Configureer als **Environment Variables** in Vercel (niet in GitHub):
 
 Laat de eerste acceptatietest controleren of de API-sleutel de rol/rechten `incasso` heeft, of `useBaseCreditor: true` de gewenste instellingen erft, welke velden de API verplicht stelt, en hoe de attachment visibility moet worden ingesteld.
 
-## Beperkingen vóór de eerste acceptatietest
+## Voorbereidingspunten voor fase 2
 
-- Vercel body-parserlimiet: 4 MB; deze voorbereiding beperkt een document tot 2,5 MB.
+- Vercel body-parserlimiet: 4 MB; de voorbereide API-route accepteert daarom documenten tot 2,5 MB per bestand.
 - Dit project heeft nog geen eigen klantenlogin, database, bewaartermijn, captcha of rate limiting. Schakel CollectOnline daarom pas live in nadat beveiliging, privacytekst, opslag/verwijdering en misbruikbeperking zijn ingericht.
 - Het huidige API-endpoint maakt schuldeiser/debiteur/factuur aan. Het maakt nog geen klantaccount of login voor het CollectOnline-portaal aan. Dat is een afzonderlijke CollectOnline-functie/rechtenvraag.
 - De Vercel-configuratie en exacte API-payload moeten in de acceptatie-omgeving worden bevestigd. Zonder die toegang kan een echte CollectOnline-aanvraag niet worden getest.
