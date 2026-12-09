@@ -36,7 +36,7 @@
     for (let pageNum = 1; pageNum <= pageCount; pageNum += 1) {
       const page = await pdf.getPage(pageNum);
       const content = await page.getTextContent();
-      text += content.items.map(item => item.str || "").join(" ") + "\n";
+      text += content.items.map(item => `${item.str || ""}${item.hasEOL ? "\n" : " "}`).join("");
     }
     if (text.replace(/\s/g, "").length > 50) return text;
 
@@ -140,12 +140,47 @@
     return Number.isFinite(amount) ? amount : "";
   }
 
+  function parseDebtor(text) {
+    const labelPattern = /\b(?:klant|customer|debiteur|debtor|bill\s*to)\b/i;
+    const label = labelPattern.exec(text);
+    if (!label) return "";
+    const tail = text.slice(label.index + label[0].length, label.index + 260);
+    const headingPattern = /\b(?:factuurdatum|invoice date|vervaldatum|due date|btw-datum|vat date)\b/gi;
+    const headings = [...tail.matchAll(headingPattern)];
+    if (!headings.length) return "";
+    const lastHeading = headings[headings.length - 1];
+    const row = tail.slice(lastHeading.index + lastHeading[0].length);
+    const firstDate = row.search(/\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{2,4})\b/);
+    let value = firstDate >= 0 ? row.slice(0, firstDate) : row;
+    value = value.replace(/\b(?:BE\s*)?\d{4}(?:[.\s]?\d{3}){2}\b/gi, " ");
+    value = value.replace(/\s+/g, " ").trim();
+    return value;
+  }
+
+  function parseCreditor(text) {
+    const vatLabels = [...text.matchAll(/\bBTW\s*(?:Nr\.?|nummer)\s*:?\s*BE\s*[\d.\s]{8,}/gi)];
+    if (!vatLabels.length) return "";
+    const beforeVat = text.slice(0, vatLabels[vatLabels.length - 1].index);
+    const lines = beforeVat.split(/\r?\n/).map(line => line.replace(/\s+/g, " ").trim()).filter(Boolean);
+    for (let i = lines.length - 1; i >= 0; i -= 1) {
+      const line = lines[i];
+      if (/^(?:tel(?:efoon)?|e-?mail|bic|iban)\s*:/i.test(line)) continue;
+      const name = line.split(/\s+[-–—]\s+/)[0].trim();
+      if (name && !/\d/.test(name) && !/^(?:factuur|omschrijving|totaal|btw)\b/i.test(name)) return name;
+    }
+    return "";
+  }
+
   function parseInvoice(text) {
     const explicitReference = text.match(/(?:factuurnummer|factuur\s*(?:nr\.?|nummer)|invoice\s*(?:no\.?|number))\s*[:#-]?\s*([A-Z0-9][A-Z0-9\/-]{2,})/i)?.[1] || "";
     const headerReference = text.match(/(?:^|\b)factuur\s+([A-Z0-9][A-Z0-9\/-]*(?:\s+[A-Z0-9][A-Z0-9\/-]*)?)/i)?.[1] || "";
     const reference = explicitReference || headerReference;
+    const creditor = parseCreditor(text);
+    const debtor = parseDebtor(text);
     return {
       reference,
+      creditor,
+      debtor,
       date: parseDateNearLabel(text, "factuurdatum|datum factuur|invoice date|date of invoice"),
       dueDate: parseDateNearLabel(text, "vervaldatum|te betalen voor|uiterste betaaldatum|due date|payment due"),
       amount: parseAmount(text),
