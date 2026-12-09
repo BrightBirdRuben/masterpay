@@ -89,7 +89,7 @@
 
   function normalizeDate(raw) {
     if (!raw) return "";
-    if (/^\\d{4}-/.test(raw)) {
+    if (/^\d{4}-/.test(raw)) {
       const [year, month, day] = raw.split("-").map(Number);
       const date = new Date(Date.UTC(year, month - 1, day));
       return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? raw : "";
@@ -100,17 +100,15 @@
     const day = Number(dayRaw), month = Number(monthRaw);
     const date = new Date(Date.UTC(year, month - 1, day));
     if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return "";
-    return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    return [String(year), String(month).padStart(2, "0"), String(day).padStart(2, "0")].join("-");
   }
 
   function parseDateNearLabel(text, labels) {
-    const labelPattern = new RegExp(`(?:${labels})`, "i");
-    const label = labelPattern.exec(text);
+    const label = new RegExp("(?: " + labels + ")", "i").exec(text);
     if (!label) return "";
 
-    const datePattern = /(\\d{1,2}[./-]\\d{1,2}[./-]\\d{2,4}|\\d{4}-\\d{2}-\\d{2})/;
     const tail = text.slice(label.index + label[0].length);
-    const adjacent = tail.match(new RegExp(`^\\\\D{0,32}(${datePattern.source})`, "i"));
+    const adjacent = tail.match(/^\D{0,32}(\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{4}-\d{2}-\d{2})/i);
     if (adjacent) {
       const date = normalizeDate(adjacent[1]);
       if (date) return date;
@@ -119,32 +117,32 @@
     // Some invoices print a whole row of headings first, then the values in a second row.
     // Match the date by its column position in that nearby heading group.
     const before = text.slice(Math.max(0, label.index - 180), label.index);
-    const earlierDateHeadings = before.match(/\\b(?:factuurdatum|datum factuur|invoice date|date of invoice|vervaldatum|te betalen voor|uiterste betaaldatum|due date|payment due)\\b/gi) || [];
+    const earlierDateHeadings = before.match(/\b(?:factuurdatum|datum factuur|invoice date|date of invoice|vervaldatum|te betalen voor|uiterste betaaldatum|due date|payment due)\b/gi) || [];
     const nearby = text.slice(label.index, label.index + 420);
-    const dates = [...nearby.matchAll(/\\b(?:\\d{4}-\\d{2}-\\d{2}|\\d{1,2}[./-]\\d{1,2}[./-]\\d{2,4})\\b/g)];
+    const dates = [...nearby.matchAll(/\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{2,4})\b/g)];
     return normalizeDate(dates[earlierDateHeadings.length]?.[0] || "");
   }
 
   function parseAmount(text) {
     // Allow symbols and brackets between a total label and the number, e.g. "Totaal te betalen (€): 435,60".
-    const match = text.match(/(?:totaal\\s*(?:te\\s*betalen|incl\\.?\\s*(?:btw|vat))|te\\s*betalen|grand\\s*total|total\\s*due)[^\\d]{0,48}(\\d[\\d.,\\s]*[,.]\\d{2})/i);
+    const match = text.match(/(?:totaal\s*(?:te\s*betalen|incl\.?\s*(?:btw|vat))|te\s*betalen|grand\s*total|total\s*due)[^\d]{0,48}(\d[\d.,\s]*[,.]\d{2})/i);
     if (!match) return "";
-    let value = match[1].replace(/\\s/g, "");
+    let value = match[1].replace(/\s/g, "");
     const comma = value.lastIndexOf(","), dot = value.lastIndexOf(".");
     if (comma >= 0 && dot >= 0) {
-      value = comma > dot ? value.replace(/\\./g, "").replace(",", ".") : value.replace(/,/g, "");
+      value = comma > dot ? value.replace(/\./g, "").replace(",", ".") : value.replace(/,/g, "");
     } else if (comma >= 0) {
       value = value.replace(/,/g, ".");
-    } else if ((value.match(/\\./g) || []).length > 1) {
-      value = value.replace(/\\./g, "");
+    } else if ((value.match(/\./g) || []).length > 1) {
+      value = value.replace(/\./g, "");
     }
     const amount = Number(value);
     return Number.isFinite(amount) ? amount : "";
   }
 
   function parseInvoice(text) {
-    const explicitReference = text.match(/(?:factuurnummer|factuur\\s*(?:nr\\.?|nummer)|invoice\\s*(?:no\\.?|number))\\s*[:#-]?\\s*([A-Z0-9][A-Z0-9\\/-]{2,})/i)?.[1] || "";
-    const headerReference = text.match(/(?:^|\\b)factuur\\s+([A-Z0-9][A-Z0-9\\/-]*(?:\\s+[A-Z0-9][A-Z0-9\\/-]*)?)/i)?.[1] || "";
+    const explicitReference = text.match(/(?:factuurnummer|factuur\s*(?:nr\.?|nummer)|invoice\s*(?:no\.?|number))\s*[:#-]?\s*([A-Z0-9][A-Z0-9\/-]{2,})/i)?.[1] || "";
+    const headerReference = text.match(/(?:^|\b)factuur\s+([A-Z0-9][A-Z0-9\/-]*(?:\s+[A-Z0-9][A-Z0-9\/-]*)?)/i)?.[1] || "";
     const reference = explicitReference || headerReference;
     return {
       reference,
