@@ -155,19 +155,19 @@
 
   function parseCustomerAddress(text, customerName) {
     const lines = addressLines(text);
-    const labelIndex = lines.findIndex(line => /(?:correspondentieadres|facturatieadres|klantadres|debiteurenadres|customer address|bill\\s*to)\\s*:?/i.test(line));
+    const labelIndex = lines.findIndex(line => /(?:correspondentieadres|facturatieadres|klantadres|debiteurenadres|customer address|bill\s*to)\s*:?/i.test(line));
     if (labelIndex < 0) return "";
     const block = lines.slice(labelIndex, labelIndex + 12);
-    const label = /(?:correspondentieadres|facturatieadres|klantadres|debiteurenadres|customer address|bill\\s*to)\\s*:?/i;
+    const label = /(?:correspondentieadres|facturatieadres|klantadres|debiteurenadres|customer address|bill\s*to)\s*:?/i;
     const cleaned = block.map(line => line.replace(label, "").trim())
       .filter(line => line && line.toLowerCase() !== (customerName || "").toLowerCase());
-    const cityIndex = cleaned.findIndex(line => /^\\d{4,5}\\s+\\D/.test(line));
+    const cityIndex = cleaned.findIndex(line => /^\d{4,5}\s+\D/.test(line));
     if (cityIndex < 0) return "";
     const city = cleaned[cityIndex];
     const street = cleaned.slice(Math.max(0, cityIndex - 4), cityIndex)
-      .find(line => /\\d/.test(line) && !/^\\d{4,5}\\s+/.test(line)
-        && !/\\bBE(?:[\\s.]?\\d){10}\\b/i.test(line)
-        && !/\\b(?:stuks|screening|omschrijving|totaal|btw)\\b/i.test(line));
+      .find(line => /\d/.test(line) && !/^\d{4,5}\s+/.test(line)
+        && !/\bBE(?:[\s.]?\d){10}\b/i.test(line)
+        && !/\b(?:stuks|screening|omschrijving|totaal|btw)\b/i.test(line));
     if (!street) return "";
     const country = cleaned.slice(cityIndex + 1, cityIndex + 3)
       .find(line => /^(?:belgië|belgium|belgique|nederland|netherlands)$/i.test(line));
@@ -214,10 +214,10 @@
 
   function parseCreditorDetails(text) {
     const name = parseCreditor(text);
-    const labelledVat = [...text.matchAll(/\\bBTW\\s*(?:Nr\\.?|nummer)\\s*:?\\s*(BE(?:[\\s.]?\\d){10})(?![\\s.]*\\d)/gi)].at(-1)?.[1] || "";
+    const labelledVat = [...text.matchAll(/\bBTW\s*(?:Nr\.?|nummer)\s*:?\s*(BE(?:[\s.]?\d){10})(?![\s.]*\d)/gi)].at(-1)?.[1] || "";
     const vat = formatVat(labelledVat);
     const address = parseCreditorAddress(text, name);
-    const email = text.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/i)?.[0] || "";
+    const email = text.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0] || "";
     return { name, vat, address, email };
   }
 
