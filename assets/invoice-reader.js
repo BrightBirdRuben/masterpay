@@ -221,7 +221,49 @@
     return { name, vat, address, email };
   }
 
+  function parseColumnInvoice(text) {
+    const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    const lineMatch = (pattern) => lines.find(line => pattern.test(line)) || "";
+    const debtorNameLine = lineMatch(/^Naam\s+/i);
+    const debtorName = debtorNameLine.match(/^Naam\s+(.+?)\s+Datum\b/i)?.[1]?.replace(/\s+/g, " ").trim() || "";
+    const dateLine = lineMatch(/\bDatum\s+\d{1,2}[/-]\d{1,2}[/-]\d{4}/i);
+    const date = normalizeDate(dateLine.match(/\bDatum\s+(\d{1,2}[/-]\d{1,2}[/-]\d{4})/i)?.[1] || "");
+    const addressLine = lineMatch(/^Adres\s+/i);
+    const debtorStreet = addressLine.match(/^Adres\s+(.+?)(?=\s+(?:Plaats|Ordernr|Datum|Provincie|Postcode|BTW)\b|$)/i)?.[1]?.replace(/\s+/g, " ").trim() || "";
+    const placeLine = lineMatch(/^Plaats\s+/i);
+    const debtorCity = placeLine.match(/^Plaats\s+(.+?)(?=\s+(?:Provincie|Postcode|Contactpers|BTW)\b|$)/i)?.[1]?.replace(/\s+/g, " ").trim() || "";
+    const postcode = text.match(/\bPostcode\s+(\d{4,5})\b/i)?.[1] || "";
+    const customerBlock = text.split(/\bKlant\b/i)[1]?.split(/\bAantal\b/i)[0] || "";
+    const customerVat = customerBlock.match(/^\s*BTW\s+(BE[\d.\s]{8,})/im)?.[1] || "";
+    const debtorAddress = [debtorStreet, [postcode, debtorCity].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+    const headerVat = text.match(/^\s*BTW\s*:\s*(BE[\d.\s]{8,})/im)?.[1] || "";
+    const creditorVat = formatVat(headerVat);
+    const invoiceIndex = lines.findIndex(line => /\bFactuurnr\.?\b/i.test(line));
+    const headerLines = lines.slice(0, invoiceIndex >= 0 ? invoiceIndex : 12);
+    const creditorName = headerLines.find(line => /\b(?:bv|nv|comm\.?v\.?|vof)\b/i.test(line) && !/\bKlant\b/i.test(line))?.replace(/\s+/g, " ").trim() || "";
+    const vatLineIndex = lines.findIndex(line => /^\s*BTW\s*:/i.test(line));
+    const headerBeforeVat = lines.slice(Math.max(0, vatLineIndex - 10), vatLineIndex);
+    const creditorStreet = headerBeforeVat.find(line => /[A-Za-zÀ-ÿ.'-]+\s+\d+\b/.test(line) && !/\bfactuur(?:nr)?\b/i.test(line))?.replace(/\s+/g, " ").trim() || "";
+    const postalLine = headerBeforeVat.find(line => /\bB-?\s*\d{4,5}\s+[A-Za-zÀ-ÿ]/i.test(line)) || "";
+    const postalMatch = postalLine.match(/\b(\d{4,5})\s+([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ -]*)/);
+    const creditorAddress = [creditorStreet, postalMatch ? postalMatch[1] + " " + postalMatch[2].trim() : ""].filter(Boolean).join(", ");
+    const reference = text.match(/\bFactuurnr\.?\s+([A-Z0-9/-]+)/i)?.[1] || "";
+    const totalLine = lines.filter(line => /\bTOTAAL\b/i.test(line)).at(-1) || "";
+    const amountRaw = [...totalLine.matchAll(/€\s*([\d.]+,\d{2})/g)].at(-1)?.[1] || "";
+    const amount = amountRaw ? Number(amountRaw.replace(/\./g, "").replace(",", ".")) : "";
+    const dueDays = Number(text.match(/betaalbaar\s+binnen\s+(?:de\s+)?(\d+)\s+kalenderdagen?/i)?.[1] || 0);
+    let dueDate = "";
+    if (date && dueDays) {
+      const due = new Date(date + "T00:00:00Z");
+      due.setUTCDate(due.getUTCDate() + dueDays);
+      dueDate = due.toISOString().slice(0, 10);
+    } else dueDate = date;
+    return { reference, creditor: creditorName, creditorVat, creditorAddress, creditorEmail: "",
+      debtor: debtorName, debtorVat: formatVat(customerVat), debtorAddress, date, dueDate, amount, text: text.slice(0, 12000) };
+  }
+
   function parseInvoice(text) {
+    if (/\bFactuurnr\.?\b/i.test(text) && /\bNaam\s+.+?\bDatum\b/i.test(text) && /\bAantal\b/i.test(text)) return parseColumnInvoice(text);
     const explicitReference = text.match(/(?:factuurnummer|factuur\s*(?:nr\.?|nummer)|invoice\s*(?:no\.?|number))\s*[:#-]?\s*([A-Z0-9][A-Z0-9\/-]{2,})/i)?.[1] || "";
     const headerReference = text.match(/(?:^|\b)factuur\s+([A-Z0-9][A-Z0-9\/-]*(?:\s+[A-Z0-9][A-Z0-9\/-]*)?)/i)?.[1] || "";
     const reference = explicitReference || headerReference;
