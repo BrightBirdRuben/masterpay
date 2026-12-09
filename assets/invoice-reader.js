@@ -140,28 +140,37 @@
     return Number.isFinite(amount) ? amount : "";
   }
 
-  function parseDebtor(text) {
-    const labelPattern = /\b(?:klant|customer|debiteur|debtor|bill\s*to)\b/i;
-    const label = labelPattern.exec(text);
-    if (!label) return "";
-    const tail = text.slice(label.index + label[0].length, label.index + 260);
-    const headingPattern = /\b(?:factuurdatum|invoice date|vervaldatum|due date|btw-datum|vat date)\b/gi;
-    const headings = [...tail.matchAll(headingPattern)];
-    if (!headings.length) return "";
-    const lastHeading = headings[headings.length - 1];
-    const row = tail.slice(lastHeading.index + lastHeading[0].length);
-    const firstDate = row.search(/\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{2,4})\b/);
-    let value = firstDate >= 0 ? row.slice(0, firstDate) : row;
-    value = value.replace(/\b(?:BE\s*)?\d{4}(?:[.\s]?\d{3}){2}\b/gi, " ");
-    value = value.replace(/\s+/g, " ").trim();
-    return value;
+  function formatVat(raw) {
+    const digits = String(raw || "").replace(/\D/g, "").slice(-10);
+    return digits.length === 10 ? "BE " + digits.slice(0, 4) + "." + digits.slice(4, 7) + "." + digits.slice(7) : "";
+  }
+
+  function vatMatches(text) {
+    return [...text.matchAll(/\bBE(?:[\s.]?\d){10}(?![\s.]*\d)/gi)];
+  }
+
+  function addressLines(text) {
+    return text.split(/\r?\n/).map(line => line.replace(/\s+/g, " ").trim()).filter(Boolean);
+  }
+
+  function parseCustomerAddress(text, customerName) {
+    const lines = addressLines(text);
+    const index = lines.findIndex(line => /(?:correspondentieadres|facturatieadres|klantadres|debiteurenadres|customer address|bill\s*to)\s*:?/i.test(line));
+    if (index < 0) return "";
+    const block = lines.slice(index, index + 8);
+    const label = /(?:correspondentieadres|facturatieadres|klantadres|debiteurenadres|customer address|bill\s*to)\s*:?/i;
+    const candidates = block.map(line => line.replace(label, "").trim()).filter(line => line && line.toLowerCase() !== (customerName || "").toLowerCase());
+    const street = candidates.find(line => /\d/.test(line) && !/^\d{4,5}\s+/.test(line) && !/\bBE(?:[\s.]?\d){10}\b/i.test(line));
+    const city = candidates.find(line => /^\d{4,5}\s+\D/.test(line));
+    const country = candidates.find(line => /^(?:belgië|belgium|belgique|nederland|netherlands)$/i.test(line));
+    return [street, city, country].filter(Boolean).join(", ");
   }
 
   function parseCreditor(text) {
     const vatLabels = [...text.matchAll(/\bBTW\s*(?:Nr\.?|nummer)\s*:?\s*BE\s*[\d.\s]{8,}/gi)];
     if (!vatLabels.length) return "";
     const beforeVat = text.slice(0, vatLabels[vatLabels.length - 1].index);
-    const lines = beforeVat.split(/\r?\n/).map(line => line.replace(/\s+/g, " ").trim()).filter(Boolean);
+    const lines = addressLines(beforeVat);
     for (let i = lines.length - 1; i >= 0; i -= 1) {
       const line = lines[i];
       if (/^(?:tel(?:efoon)?|e-?mail|bic|iban)\s*:/i.test(line)) continue;
@@ -171,16 +180,51 @@
     return "";
   }
 
+  function parseCreditorAddress(text, creditorName) {
+    const lines = addressLines(text);
+    const matching = lines.filter(line => creditorName && line.toLowerCase().startsWith(creditorName.toLowerCase()) && /\s+[-–—]\s+/.test(line)).at(-1);
+    if (!matching) return "";
+    const parts = matching.split(/\s+[-–—]\s+/).slice(1).map(part => part.trim()).filter(part => /\d/.test(part));
+    return parts.join(", ");
+  }
+
+  function parseDebtorDetails(text) {
+    const label = /\b(?:klant|customer|debiteur|debtor|bill\s*to)\b/i.exec(text);
+    if (!label) return { name: "", vat: "", address: "" };
+    const tail = text.slice(label.index + label[0].length, label.index + 260);
+    const headingPattern = /\b(?:factuurdatum|invoice date|vervaldatum|due date|btw-datum|vat date)\b/gi;
+    const headings = [...tail.matchAll(headingPattern)];
+    if (!headings.length) return { name: "", vat: "", address: "" };
+    const lastHeading = headings[headings.length - 1];
+    const row = tail.slice(lastHeading.index + lastHeading[0].length);
+    const firstDate = row.search(/\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{2,4})\b/);
+    const value = (firstDate >= 0 ? row.slice(0, firstDate) : row).trim();
+    const vat = formatVat(value.match(/\bBE(?:[\s.]?\d){10}(?![\s.]*\d)/i)?.[0] || "");
+    const name = value.replace(/\bBE(?:[\s.]?\d){10}(?![\s.]*\d)/i, " ").replace(/\s+/g, " ").trim();
+    return { name, vat, address: parseCustomerAddress(text, name) };
+  }
+
+  function parseCreditorDetails(text) {
+    const name = parseCreditor(text);
+    const vat = formatVat(vatMatches(text).at(-1)?.[0] || "");
+    const address = parseCreditorAddress(text, name);
+    return { name, vat, address };
+  }
+
   function parseInvoice(text) {
     const explicitReference = text.match(/(?:factuurnummer|factuur\s*(?:nr\.?|nummer)|invoice\s*(?:no\.?|number))\s*[:#-]?\s*([A-Z0-9][A-Z0-9\/-]{2,})/i)?.[1] || "";
     const headerReference = text.match(/(?:^|\b)factuur\s+([A-Z0-9][A-Z0-9\/-]*(?:\s+[A-Z0-9][A-Z0-9\/-]*)?)/i)?.[1] || "";
     const reference = explicitReference || headerReference;
-    const creditor = parseCreditor(text);
-    const debtor = parseDebtor(text);
+    const creditorDetails = parseCreditorDetails(text);
+    const debtorDetails = parseDebtorDetails(text);
     return {
       reference,
-      creditor,
-      debtor,
+      creditor: creditorDetails.name,
+      creditorVat: creditorDetails.vat,
+      creditorAddress: creditorDetails.address,
+      debtor: debtorDetails.name,
+      debtorVat: debtorDetails.vat,
+      debtorAddress: debtorDetails.address,
       date: parseDateNearLabel(text, "factuurdatum|datum factuur|invoice date|date of invoice"),
       dueDate: parseDateNearLabel(text, "vervaldatum|te betalen voor|uiterste betaaldatum|due date|payment due"),
       amount: parseAmount(text),
