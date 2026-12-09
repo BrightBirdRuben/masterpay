@@ -155,14 +155,22 @@
 
   function parseCustomerAddress(text, customerName) {
     const lines = addressLines(text);
-    const index = lines.findIndex(line => /(?:correspondentieadres|facturatieadres|klantadres|debiteurenadres|customer address|bill\s*to)\s*:?/i.test(line));
-    if (index < 0) return "";
-    const block = lines.slice(index, index + 8);
-    const label = /(?:correspondentieadres|facturatieadres|klantadres|debiteurenadres|customer address|bill\s*to)\s*:?/i;
-    const candidates = block.map(line => line.replace(label, "").trim()).filter(line => line && line.toLowerCase() !== (customerName || "").toLowerCase());
-    const street = candidates.find(line => /\d/.test(line) && !/^\d{4,5}\s+/.test(line) && !/\bBE(?:[\s.]?\d){10}\b/i.test(line));
-    const city = candidates.find(line => /^\d{4,5}\s+\D/.test(line));
-    const country = candidates.find(line => /^(?:belgië|belgium|belgique|nederland|netherlands)$/i.test(line));
+    const labelIndex = lines.findIndex(line => /(?:correspondentieadres|facturatieadres|klantadres|debiteurenadres|customer address|bill\\s*to)\\s*:?/i.test(line));
+    if (labelIndex < 0) return "";
+    const block = lines.slice(labelIndex, labelIndex + 12);
+    const label = /(?:correspondentieadres|facturatieadres|klantadres|debiteurenadres|customer address|bill\\s*to)\\s*:?/i;
+    const cleaned = block.map(line => line.replace(label, "").trim())
+      .filter(line => line && line.toLowerCase() !== (customerName || "").toLowerCase());
+    const cityIndex = cleaned.findIndex(line => /^\\d{4,5}\\s+\\D/.test(line));
+    if (cityIndex < 0) return "";
+    const city = cleaned[cityIndex];
+    const street = cleaned.slice(Math.max(0, cityIndex - 4), cityIndex)
+      .find(line => /\\d/.test(line) && !/^\\d{4,5}\\s+/.test(line)
+        && !/\\bBE(?:[\\s.]?\\d){10}\\b/i.test(line)
+        && !/\\b(?:stuks|screening|omschrijving|totaal|btw)\\b/i.test(line));
+    if (!street) return "";
+    const country = cleaned.slice(cityIndex + 1, cityIndex + 3)
+      .find(line => /^(?:belgië|belgium|belgique|nederland|netherlands)$/i.test(line));
     return [street, city, country].filter(Boolean).join(", ");
   }
 
@@ -206,9 +214,11 @@
 
   function parseCreditorDetails(text) {
     const name = parseCreditor(text);
-    const vat = formatVat(vatMatches(text).at(-1)?.[0] || "");
+    const labelledVat = [...text.matchAll(/\\bBTW\\s*(?:Nr\\.?|nummer)\\s*:?\\s*(BE(?:[\\s.]?\\d){10})(?![\\s.]*\\d)/gi)].at(-1)?.[1] || "";
+    const vat = formatVat(labelledVat);
     const address = parseCreditorAddress(text, name);
-    return { name, vat, address };
+    const email = text.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/i)?.[0] || "";
+    return { name, vat, address, email };
   }
 
   function parseInvoice(text) {
@@ -222,6 +232,7 @@
       creditor: creditorDetails.name,
       creditorVat: creditorDetails.vat,
       creditorAddress: creditorDetails.address,
+      creditorEmail: creditorDetails.email,
       debtor: debtorDetails.name,
       debtorVat: debtorDetails.vat,
       debtorAddress: debtorDetails.address,
